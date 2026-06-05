@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Edge AI — Real-time Object Detection</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0a0a0f;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    header {
+      width: 100%;
+      padding: 18px 32px;
+      background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 100%);
+      border-bottom: 1px solid #312e81;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .logo {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #6366f1, #06b6d4);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 900; color: #fff;
+    }
+
+    header h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; }
+    header span { font-size: 0.8rem; color: #818cf8; margin-left: 8px; }
+
+    .badge {
+      margin-left: auto;
+      padding: 4px 10px;
+      background: #1e1b4b;
+      border: 1px solid #4338ca;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      color: #a5b4fc;
+    }
+
+    main {
+      width: 100%;
+      max-width: 1100px;
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .problem-card {
+      width: 100%;
+      background: linear-gradient(135deg, #1e1b4b22, #0f172a);
+      border: 1px solid #312e81;
+      border-radius: 14px;
+      padding: 20px 24px;
+    }
+
+    .problem-card h2 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: .1em; color: #818cf8; margin-bottom: 8px; }
+    .problem-card p  { font-size: 0.93rem; color: #94a3b8; line-height: 1.6; }
+    .problem-card strong { color: #c7d2fe; }
+
+    .arena {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 20px;
+    }
+
+    @media (max-width: 760px) {
+      .arena { grid-template-columns: 1fr; }
+    }
+
+    .video-wrap {
+      position: relative;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #1e293b;
+      aspect-ratio: 4/3;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    #webcam {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: block;
+    }
+
+    #overlay {
+      position: absolute; inset: 0;
+      pointer-events: none;
+      transform: scaleX(-1);
+    }
+
+    .idle-msg {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 12px;
+      color: #475569;
+      font-size: 0.95rem;
+    }
+
+    .idle-icon { font-size: 3rem; }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+      padding: 18px;
+    }
+
+    .panel h3 {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: #475569;
+      margin-bottom: 14px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .stat {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 12px 10px;
+      text-align: center;
+    }
+
+    .stat-val {
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: #818cf8;
+      line-height: 1;
+    }
+
+    .stat-val.green  { color: #34d399; }
+    .stat-val.yellow { color: #fbbf24; }
+
+    .stat-lbl {
+      font-size: 0.68rem;
+      color: #475569;
+      margin-top: 4px;
+    }
+
+    .detections-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .det-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #1e293b;
+      border-radius: 8px;
+      padding: 8px 12px;
+      animation: fadeIn .15s ease;
+    }
+
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+    .det-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .det-label { font-size: 0.88rem; font-weight: 600; flex: 1; }
+    .det-conf  { font-size: 0.75rem; color: #64748b; }
+
+    .no-det { font-size: 0.82rem; color: #334155; text-align: center; padding: 12px 0; }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .15s, transform .1s;
+    }
+
+    button:active { transform: scale(.96); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+
+    #btn-start {
+      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      color: #fff;
+      flex: 1;
+    }
+
+    #btn-stop {
+      background: #1e293b;
+      color: #f87171;
+      border: 1px solid #374151;
+    }
+
+    #btn-snap {
+      background: #1e293b;
+      color: #a5b4fc;
+      border: 1px solid #374151;
+    }
+
+    .threshold-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .threshold-row label { font-size: 0.78rem; color: #64748b; }
+    .threshold-row input[type=range] { flex: 1; accent-color: #6366f1; }
+    .threshold-row span { font-size: 0.8rem; color: #818cf8; width: 32px; text-align: right; }
+
+    .status-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      color: #475569;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #334155;
+    }
+
+    .status-dot.loading { background: #fbbf24; animation: pulse 1s infinite; }
+    .status-dot.running { background: #34d399; animation: pulse 1.5s infinite; }
+    .status-dot.error   { background: #f87171; }
+
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+    footer {
+      margin-top: auto;
+      padding: 16px;
+      font-size: 0.73rem;
+      color: #1e293b;
+    }
+
+    #snapshot-link { display: none; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">AI</div>
+  <h1>Edge AI Object Detection <span>— runs entirely in your browser</span></h1>
+  <span class="badge">COCO-SSD · TensorFlow.js · No server</span>
+</header>
+
+<main>
+
+  <div class="problem-card">
+    <h2>Problem Statement</h2>
+    <p>
+      Traditional AI vision pipelines send video frames to a remote server for inference, introducing
+      <strong>latency, bandwidth cost, and privacy risks</strong>.
+      This app solves that by running a <strong>COCO-SSD object detection model entirely at the edge</strong>
+      — inside your browser, on your own GPU/CPU — achieving real-time detection of
+      <strong>80 everyday object classes</strong> with zero data leaving your device.
+    </p>
+  </div>
+
+  <div class="arena">
+
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="video-wrap" id="video-wrap">
+        <div class="idle-msg" id="idle-msg">
+          <div class="idle-icon">📷</div>
+          <div>Click <strong>Start Camera</strong> to begin</div>
+        </div>
+        <video id="webcam" autoplay muted playsinline></video>
+        <canvas id="overlay"></canvas>
+      </div>
+
+      <div class="controls">
+        <button id="btn-start">▶ Start Camera</button>
+        <button id="btn-stop" disabled>■ Stop</button>
+        <button id="btn-snap" disabled>📸 Snapshot</button>
+      </div>
+
+      <div class="panel">
+        <h3>Confidence Threshold</h3>
+        <div class="threshold-row">
+          <label>Min score:</label>
+          <input type="range" id="threshold" min="10" max="90" value="50" />
+          <span id="threshold-val">50%</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar">
+      <div class="panel">
+        <h3>Live Metrics</h3>
+        <div class="stats-grid">
+          <div class="stat">
+            <div class="stat-val green" id="fps-val">—</div>
+            <div class="stat-lbl">FPS</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val yellow" id="inf-val">—</div>
+            <div class="stat-lbl">Inference ms</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val" id="obj-val">0</div>
+            <div class="stat-lbl">Objects now</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val" id="total-val">0</div>
+            <div class="stat-lbl">Total detected</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="flex:1;">
+        <h3>Current Detections</h3>
+        <div class="detections-list" id="det-list">
+          <div class="no-det">No detections yet</div>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <div class="status-dot" id="status-dot"></div>
+        <span id="status-text">Model not loaded</span>
+      </div>
+    </div>
+
+  </div>
+
+</main>
+
+<a id="snapshot-link" download="edge-ai-snapshot.png"></a>
+<footer>Edge AI Demo · All inference runs locally · No data sent to any server</footer>
+
+<script>
+  const video      = document.getElementById('webcam');
+  const canvas     = document.getElementById('overlay');
+  const ctx        = canvas.getContext('2d');
+  const btnStart   = document.getElementById('btn-start');
+  const btnStop    = document.getElementById('btn-stop');
+  const btnSnap    = document.getElementById('btn-snap');
+  const idleMsg    = document.getElementById('idle-msg');
+  const detList    = document.getElementById('det-list');
+  const fpsVal     = document.getElementById('fps-val');
+  const infVal     = document.getElementById('inf-val');
+  const objVal     = document.getElementById('obj-val');
+  const totalVal   = document.getElementById('total-val');
+  const statusDot  = document.getElementById('status-dot');
+  const statusText = document.getElementById('status-text');
+  const threshold  = document.getElementById('threshold');
+  const threshVal  = document.getElementById('threshold-val');
+  const snapLink   = document.getElementById('snapshot-link');
+
+  const PALETTE = [
+    '#6366f1','#06b6d4','#34d399','#f59e0b','#f87171',
+    '#a78bfa','#22d3ee','#fb923c','#e879f9','#4ade80'
+  ];
+
+  let model = null;
+  let stream = null;
+  let rafId  = null;
+  let running = false;
+  let totalDetected = 0;
+  let lastFrameTime = performance.now();
+  let frameTimes = [];
+
+  threshold.addEventListener('input', () => {
+    threshVal.textContent = threshold.value + '%';
+  });
+
+  function setStatus(state, text) {
+    statusDot.className = 'status-dot' + (state ? ' ' + state : '');
+    statusText.textContent = text;
+  }
+
+  async function loadModel() {
+    setStatus('loading', 'Loading COCO-SSD model…');
+    model = await cocoSsd.load({ base: 'mobilenet_v2' });
+    setStatus('', 'Model ready — click Start Camera');
+  }
+
+  async function startCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+      video.srcObject = stream;
+      await video.play();
+      idleMsg.style.display = 'none';
+      running = true;
+      btnStart.disabled = true;
+      btnStop.disabled  = false;
+      btnSnap.disabled  = false;
+      setStatus('running', 'Running inference…');
+      detectLoop();
+    } catch (e) {
+      setStatus('error', 'Camera access denied');
+    }
+  }
+
+  function stopCamera() {
+    running = false;
+    cancelAnimationFrame(rafId);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    idleMsg.style.display = '';
+    btnStart.disabled = false;
+    btnStop.disabled  = true;
+    btnSnap.disabled  = true;
+    fpsVal.textContent = '—';
+    infVal.textContent = '—';
+    objVal.textContent = '0';
+    detList.innerHTML  = '<div class="no-det">No detections yet</div>';
+    setStatus('', 'Stopped — click Start Camera');
+  }
+
+  function colorFor(label) {
+    let h = 0;
+    for (const c of label) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
+    return PALETTE[h % PALETTE.length];
+  }
+
+  function drawBox(pred) {
+    const [x, y, w, h] = pred.bbox;
+    const color = colorFor(pred.class);
+    const label = `${pred.class}  ${Math.round(pred.score * 100)}%`;
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth   = 2.5;
+    ctx.strokeRect(x, y, w, h);
+
+    ctx.font      = 'bold 13px Segoe UI, sans-serif';
+    const tw      = ctx.measureText(label).width;
+    ctx.fillStyle = color;
+    ctx.fillRect(x - 1, y - 22, tw + 12, 22);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, x + 5, y - 6);
+  }
+
+  function updateDetList(preds) {
+    if (!preds.length) {
+      detList.innerHTML = '<div class="no-det">Nothing detected</div>';
+      return;
+    }
+    detList.innerHTML = preds.map(p => {
+      const color = colorFor(p.class);
+      return `<div class="det-item">
+        <div class="det-dot" style="background:${color}"></div>
+        <span class="det-label">${p.class}</span>
+        <span class="det-conf">${Math.round(p.score * 100)}%</span>
+      </div>`;
+    }).join('');
+  }
+
+  async function detectLoop() {
+    if (!running) return;
+
+    canvas.width  = video.videoWidth  || 640;
+    canvas.height = video.videoHeight || 480;
+
+    const minScore = threshold.value / 100;
+    const t0 = performance.now();
+    const preds = await model.detect(video, 20, minScore);
+    const inf = Math.round(performance.now() - t0);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    preds.forEach(drawBox);
+    updateDetList(preds);
+
+    objVal.textContent = preds.length;
+    infVal.textContent = inf;
+    totalDetected += preds.length;
+    totalVal.textContent = totalDetected;
+
+    const now = performance.now();
+    frameTimes.push(now - lastFrameTime);
+    lastFrameTime = now;
+    if (frameTimes.length > 20) frameTimes.shift();
+    const avgMs = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
+    fpsVal.textContent = Math.round(1000 / avgMs);
+
+    rafId = requestAnimationFrame(detectLoop);
+  }
+
+  function takeSnapshot() {
+    const snap = document.createElement('canvas');
+    snap.width  = video.videoWidth;
+    snap.height = video.videoHeight;
+    const sc = snap.getContext('2d');
+    sc.save();
+    sc.translate(snap.width, 0);
+    sc.scale(-1, 1);
+    sc.drawImage(video, 0, 0);
+    sc.restore();
+    sc.drawImage(canvas, 0, 0);
+    snapLink.href = snap.toDataURL('image/png');
+    snapLink.click();
+  }
+
+  btnStart.addEventListener('click', startCamera);
+  btnStop.addEventListener('click', stopCamera);
+  btnSnap.addEventListener('click', takeSnapshot);
+
+  // Kick off model load immediately
+  loadModel().catch(e => setStatus('error', 'Failed to load model: ' + e.message));
+</script>
+</body>
+</html>
